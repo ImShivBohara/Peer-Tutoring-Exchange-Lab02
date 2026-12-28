@@ -6,6 +6,9 @@ import edu.sst.peertutoringexchange.dto.TutoringOfferReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutoringOfferResponse;
 import edu.sst.peertutoringexchange.service.TutoringOfferService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -45,13 +48,15 @@ public class TutoringOfferController {
     }
 
     @GetMapping("/{id}")
-    public TutoringOfferResponse findById(@PathVariable Long id) {
+    public TutoringOfferResponse findById(
+            @PathVariable @Positive(message = "Offer ID must be a positive number") Long id
+    ) {
         return tutoringOfferService.findById(id);
     }
 
     @PutMapping("/{id}")
     public TutoringOfferResponse replace(
-            @PathVariable Long id,
+            @PathVariable @Positive(message = "Offer ID must be a positive number") Long id,
             @Valid @RequestBody TutoringOfferReplaceRequest request
     ) {
         return tutoringOfferService.replace(id, request);
@@ -59,19 +64,29 @@ public class TutoringOfferController {
 
     @PatchMapping("/{id}")
     public TutoringOfferResponse patch(
-            @PathVariable Long id,
+            @PathVariable @Positive(message = "Offer ID must be a positive number") Long id,
             @Valid @RequestBody TutoringOfferPatchRequest request
     ) {
         return tutoringOfferService.patch(id, request);
     }
 
     @GetMapping("/search")
-    public List<TutoringOfferResponse> searchByTag(@RequestParam("tag") String tag) {
+    public List<TutoringOfferResponse> searchByTag(
+            @RequestParam("tag")
+            @NotBlank(message = "Query parameter 'tag' must not be blank")
+            @Pattern(
+                    regexp = "^\\s*\\S\\s*$|^\\s*\\S.{0,38}\\S\\s*$",
+                    message = "Query parameter 'tag' must be between 1 and 40 characters after trimming"
+            )
+            String tag
+    ) {
         return tutoringOfferService.searchByTag(tag);
     }
 
     @GetMapping("/by-owner/{ownerId}")
-    public List<TutoringOfferResponse> findByOwnerId(@PathVariable Long ownerId) {
+    public List<TutoringOfferResponse> findByOwnerId(
+            @PathVariable @Positive(message = "Owner ID must be a positive number") Long ownerId
+    ) {
         return tutoringOfferService.findByOwnerId(ownerId);
     }
 }

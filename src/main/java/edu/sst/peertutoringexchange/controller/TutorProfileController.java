@@ -6,6 +6,9 @@ import edu.sst.peertutoringexchange.dto.TutorProfileReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileResponse;
 import edu.sst.peertutoringexchange.service.TutorProfileService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -45,13 +48,15 @@ public class TutorProfileController {
     }
 
     @GetMapping("/{id}")
-    public TutorProfileResponse findById(@PathVariable Long id) {
+    public TutorProfileResponse findById(
+            @PathVariable @Positive(message = "Profile ID must be a positive number") Long id
+    ) {
         return tutorProfileService.findById(id);
     }
 
     @PutMapping("/{id}")
     public TutorProfileResponse replace(
-            @PathVariable Long id,
+            @PathVariable @Positive(message = "Profile ID must be a positive number") Long id,
             @Valid @RequestBody TutorProfileReplaceRequest request
     ) {
         return tutorProfileService.replace(id, request);
@@ -59,14 +64,22 @@ public class TutorProfileController {
 
     @PatchMapping("/{id}")
     public TutorProfileResponse patch(
-            @PathVariable Long id,
+            @PathVariable @Positive(message = "Profile ID must be a positive number") Long id,
             @Valid @RequestBody TutorProfilePatchRequest request
     ) {
         return tutorProfileService.patch(id, request);
     }
 
     @GetMapping("/search")
-    public List<TutorProfileResponse> searchByTag(@RequestParam("tag") String tag) {
+    public List<TutorProfileResponse> searchByTag(
+            @RequestParam("tag")
+            @NotBlank(message = "Query parameter 'tag' must not be blank")
+            @Pattern(
+                    regexp = "^\\s*\\S\\s*$|^\\s*\\S.{0,38}\\S\\s*$",
+                    message = "Query parameter 'tag' must be between 1 and 40 characters after trimming"
+            )
+            String tag
+    ) {
         return tutorProfileService.searchByTag(tag);
     }
 }

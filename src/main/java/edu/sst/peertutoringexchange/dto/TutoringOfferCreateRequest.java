@@ -5,23 +5,29 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Request DTO for creating a new TutoringOffer (POST /api/listings).
+ * Text fields and tag items are trimmed before validation.
  */
 public class TutoringOfferCreateRequest {
 
     @NotBlank(message = "Title is required")
-    @Size(max = 150, message = "Title must be at most 150 characters")
+    @Size(min = 2, max = 100, message = "Title must be between 2 and 100 characters after trimming")
     private String title;
 
     @NotBlank(message = "Description is required")
-    @Size(max = 2000, message = "Description must be at most 2000 characters")
+    @Size(min = 5, max = 1000, message = "Description must be between 5 and 1000 characters after trimming")
     private String description;
 
     @NotNull(message = "Tags must be provided (use an empty array if none)")
-    private Set<@NotBlank(message = "Tag must not be blank") @Size(max = 50, message = "Tag must be at most 50 characters") String> tags;
+    @Size(max = 10, message = "At most 10 tags are allowed")
+    private List<
+            @NotBlank(message = "Tag must not be blank")
+            @Size(min = 1, max = 40, message = "Tag must be between 1 and 40 characters after trimming")
+            String> tags;
 
     @NotNull(message = "Owner ID is required")
     @Positive(message = "Owner ID must be a positive number")
@@ -30,10 +36,10 @@ public class TutoringOfferCreateRequest {
     public TutoringOfferCreateRequest() {
     }
 
-    public TutoringOfferCreateRequest(String title, String description, Set<String> tags, Long ownerId) {
-        this.title = title;
-        this.description = description;
-        this.tags = tags;
+    public TutoringOfferCreateRequest(String title, String description, List<String> tags, Long ownerId) {
+        setTitle(title);
+        setDescription(description);
+        setTags(tags);
         this.ownerId = ownerId;
     }
 
@@ -42,7 +48,7 @@ public class TutoringOfferCreateRequest {
     }
 
     public void setTitle(String title) {
-        this.title = title;
+        this.title = trimOrNull(title);
     }
 
     public String getDescription() {
@@ -50,15 +56,15 @@ public class TutoringOfferCreateRequest {
     }
 
     public void setDescription(String description) {
-        this.description = description;
+        this.description = trimOrNull(description);
     }
 
-    public Set<String> getTags() {
+    public List<String> getTags() {
         return tags;
     }
 
-    public void setTags(Set<String> tags) {
-        this.tags = tags;
+    public void setTags(List<String> tags) {
+        this.tags = trimElementsOrNull(tags);
     }
 
     public Long getOwnerId() {
@@ -67,5 +73,20 @@ public class TutoringOfferCreateRequest {
 
     public void setOwnerId(Long ownerId) {
         this.ownerId = ownerId;
+    }
+
+    private static String trimOrNull(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static List<String> trimElementsOrNull(List<String> values) {
+        if (values == null) {
+            return null;
+        }
+        List<String> trimmed = new ArrayList<>(values.size());
+        for (String value : values) {
+            trimmed.add(trimOrNull(value));
+        }
+        return trimmed;
     }
 }

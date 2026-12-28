@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -82,7 +83,10 @@ public class TutorProfileService {
         TutorProfile profile = getExistingProfile(id);
         boolean changed = false;
 
-        if (request.getTutorName() != null) {
+        if (request.isTutorNamePresent()) {
+            if (request.getTutorName() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tutor name must not be null");
+            }
             String updatedName = request.getTutorName().trim();
             if (!updatedName.equals(profile.getTutorName())) {
                 profile.setTutorName(updatedName);
@@ -90,7 +94,10 @@ public class TutorProfileService {
             }
         }
 
-        if (request.getEmail() != null) {
+        if (request.isEmailPresent()) {
+            if (request.getEmail() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email must not be null");
+            }
             String normalizedEmail = normalizeEmail(request.getEmail());
             if (!normalizedEmail.equals(profile.getEmail())) {
                 ensureEmailAvailable(normalizedEmail, id);
@@ -99,7 +106,10 @@ public class TutorProfileService {
             }
         }
 
-        if (request.getBio() != null) {
+        if (request.isBioPresent()) {
+            if (request.getBio() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bio must not be null");
+            }
             String updatedBio = request.getBio().trim();
             if (!updatedBio.equals(profile.getBio())) {
                 profile.setBio(updatedBio);
@@ -107,7 +117,10 @@ public class TutorProfileService {
             }
         }
 
-        if (request.getTags() != null) {
+        if (request.isTagsPresent()) {
+            if (request.getTags() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tags must not be null (use an empty array to clear tags)");
+            }
             Set<String> normalizedTags = normalizeTags(request.getTags());
             if (!normalizedTags.equals(profile.getTags())) {
                 profile.setTags(normalizedTags);
@@ -133,6 +146,13 @@ public class TutorProfileService {
         }
 
         String normalizedTag = tag.trim().toLowerCase(Locale.ROOT);
+        if (normalizedTag.length() > 40) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Query parameter 'tag' must be between 1 and 40 characters after trimming"
+            );
+        }
+
         return tutorProfileRepository.findDistinctByTag(normalizedTag)
                 .stream()
                 .map(this::toResponse)
@@ -161,7 +181,7 @@ public class TutorProfileService {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    private Set<String> normalizeTags(Set<String> rawTags) {
+    private Set<String> normalizeTags(Collection<String> rawTags) {
         Set<String> normalized = new LinkedHashSet<>();
         if (rawTags != null) {
             for (String tag : rawTags) {

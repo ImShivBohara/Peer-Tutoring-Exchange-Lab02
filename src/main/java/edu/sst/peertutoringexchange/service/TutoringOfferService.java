@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -85,7 +86,10 @@ public class TutoringOfferService {
         TutoringOffer offer = getExistingOffer(id);
         boolean changed = false;
 
-        if (request.getTitle() != null) {
+        if (request.isTitlePresent()) {
+            if (request.getTitle() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Title must not be null");
+            }
             String updatedTitle = request.getTitle().trim();
             if (!updatedTitle.equals(offer.getTitle())) {
                 offer.setTitle(updatedTitle);
@@ -93,7 +97,10 @@ public class TutoringOfferService {
             }
         }
 
-        if (request.getDescription() != null) {
+        if (request.isDescriptionPresent()) {
+            if (request.getDescription() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description must not be null");
+            }
             String updatedDescription = request.getDescription().trim();
             if (!updatedDescription.equals(offer.getDescription())) {
                 offer.setDescription(updatedDescription);
@@ -101,7 +108,10 @@ public class TutoringOfferService {
             }
         }
 
-        if (request.getTags() != null) {
+        if (request.isTagsPresent()) {
+            if (request.getTags() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tags must not be null (use an empty array to clear tags)");
+            }
             Set<String> normalizedTags = normalizeTags(request.getTags());
             if (!normalizedTags.equals(offer.getTags())) {
                 offer.setTags(normalizedTags);
@@ -109,7 +119,10 @@ public class TutoringOfferService {
             }
         }
 
-        if (request.getOwnerId() != null) {
+        if (request.isOwnerIdPresent()) {
+            if (request.getOwnerId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Owner ID must not be null");
+            }
             Long currentOwnerId = offer.getOwner().getId();
             if (!request.getOwnerId().equals(currentOwnerId)) {
                 TutorProfile newOwner = getExistingOwner(request.getOwnerId());
@@ -136,6 +149,13 @@ public class TutoringOfferService {
         }
 
         String normalizedTag = tag.trim().toLowerCase(Locale.ROOT);
+        if (normalizedTag.length() > 40) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Query parameter 'tag' must be between 1 and 40 characters after trimming"
+            );
+        }
+
         return tutoringOfferRepository.findDistinctByTag(normalizedTag)
                 .stream()
                 .map(this::toResponse)
@@ -173,7 +193,7 @@ public class TutoringOfferService {
                 ));
     }
 
-    private Set<String> normalizeTags(Set<String> rawTags) {
+    private Set<String> normalizeTags(Collection<String> rawTags) {
         Set<String> normalized = new LinkedHashSet<>();
         if (rawTags != null) {
             for (String tag : rawTags) {

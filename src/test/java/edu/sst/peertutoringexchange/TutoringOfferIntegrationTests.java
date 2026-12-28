@@ -176,7 +176,7 @@ class TutoringOfferIntegrationTests {
 
         MvcResult patchResult = mockMvc.perform(patch("/api/listings/{id}", offerId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\": \"Java Maps Deep Dive\", \"description\": null}"))
+                        .content("{\"title\": \"Java Maps Deep Dive\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title", is("Java Maps Deep Dive")))
                 .andExpect(jsonPath("$.description", is("Beginner exercises on lists and maps")))

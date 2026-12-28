@@ -133,11 +133,10 @@ class TutorProfileIntegrationTests {
 
         Thread.sleep(25);
 
-        // Only bio supplied; email explicitly null (treated as omitted)
+        // Only bio supplied; email omitted (preserved)
         String patchBioPayload = """
                 {
-                  "bio": "Teaches Java collections and OOP",
-                  "email": null
+                  "bio": "Teaches Java collections and OOP"
                 }
                 """;
 
@@ -219,7 +218,7 @@ class TutorProfileIntegrationTests {
                                 {
                                   "tutorName": "Duplicate Tutor",
                                   "email": "asha@example.test",
-                                  "bio": "Bio",
+                                  "bio": "Teaches Java basics",
                                   "tags": ["java"]
                                 }
                                 """))
@@ -232,7 +231,7 @@ class TutorProfileIntegrationTests {
                                 {
                                   "tutorName": "Duplicate Case Tutor",
                                   "email": "ASHA@EXAMPLE.TEST",
-                                  "bio": "Bio",
+                                  "bio": "Teaches Java basics",
                                   "tags": ["java"]
                                 }
                                 """))
@@ -295,7 +294,7 @@ class TutorProfileIntegrationTests {
                                 {
                                   "tutorName": "Missing Tags",
                                   "email": "missing@example.test",
-                                  "bio": "Bio"
+                                  "bio": "Valid bio text"
                                 }
                                 """))
                 .andExpect(status().isBadRequest());
