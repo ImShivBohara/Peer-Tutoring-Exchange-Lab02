@@ -1,6 +1,7 @@
 package edu.sst.peertutoringexchange.service;
 
 import edu.sst.peertutoringexchange.dto.TutoringOfferCreateRequest;
+import edu.sst.peertutoringexchange.dto.TutoringOfferPageResponse;
 import edu.sst.peertutoringexchange.dto.TutoringOfferPatchRequest;
 import edu.sst.peertutoringexchange.dto.TutoringOfferReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutoringOfferResponse;
@@ -8,6 +9,9 @@ import edu.sst.peertutoringexchange.entity.TutorProfile;
 import edu.sst.peertutoringexchange.entity.TutoringOffer;
 import edu.sst.peertutoringexchange.repository.TutorProfileRepository;
 import edu.sst.peertutoringexchange.repository.TutoringOfferRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -54,11 +58,10 @@ public class TutoringOfferService {
     }
 
     @Transactional(readOnly = true)
-    public List<TutoringOfferResponse> findAll() {
-        return tutoringOfferRepository.findAll(Sort.by(Sort.Direction.ASC, "id"))
-                .stream()
-                .map(this::toResponse)
-                .toList();
+    public TutoringOfferPageResponse findAll(int page, int size) {
+        Pageable pageable = buildPageable(page, size);
+        Page<TutoringOffer> results = tutoringOfferRepository.findAll(pageable);
+        return toPageResponse(results);
     }
 
     @Transactional(readOnly = true)
@@ -140,7 +143,7 @@ public class TutoringOfferService {
     }
 
     @Transactional(readOnly = true)
-    public List<TutoringOfferResponse> searchByTag(String tag) {
+    public TutoringOfferPageResponse searchByTag(String tag, int page, int size) {
         if (tag == null || tag.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -156,14 +159,13 @@ public class TutoringOfferService {
             );
         }
 
-        return tutoringOfferRepository.findDistinctByTag(normalizedTag)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        Pageable pageable = buildPageable(page, size);
+        Page<TutoringOffer> results = tutoringOfferRepository.findDistinctByTag(normalizedTag, pageable);
+        return toPageResponse(results);
     }
 
     @Transactional(readOnly = true)
-    public List<TutoringOfferResponse> findByOwnerId(Long ownerId) {
+    public TutoringOfferPageResponse findByOwnerId(Long ownerId, int page, int size) {
         if (!tutorProfileRepository.existsById(ownerId)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
@@ -171,10 +173,9 @@ public class TutoringOfferService {
             );
         }
 
-        return tutoringOfferRepository.findByOwner_Id(ownerId)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        Pageable pageable = buildPageable(page, size);
+        Page<TutoringOffer> results = tutoringOfferRepository.findByOwner_Id(ownerId, pageable);
+        return toPageResponse(results);
     }
 
     private TutoringOffer getExistingOffer(Long id) {
@@ -203,6 +204,37 @@ public class TutoringOfferService {
             }
         }
         return normalized;
+    }
+
+    private Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'page' must be at least 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'size' must be between 1 and 100");
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+    }
+
+    private TutoringOfferPageResponse toPageResponse(Page<TutoringOffer> pageResult) {
+        List<TutoringOfferResponse> content = pageResult.getContent()
+                .stream()
+                .map(this::toResponse)
+                .toList();
+
+        boolean noMatches = pageResult.getTotalElements() == 0;
+        boolean first = noMatches || pageResult.getNumber() == 0;
+        boolean last = noMatches || pageResult.getNumber() + 1 >= pageResult.getTotalPages();
+
+        return new TutoringOfferPageResponse(
+                content,
+                pageResult.getNumber(),
+                pageResult.getSize(),
+                pageResult.getTotalElements(),
+                pageResult.getTotalPages(),
+                first,
+                last
+        );
     }
 
     private TutoringOfferResponse toResponse(TutoringOffer offer) {

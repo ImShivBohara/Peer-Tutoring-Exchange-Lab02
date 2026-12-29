@@ -86,23 +86,23 @@ class TutoringOfferIntegrationTests {
         // Step 3: Find tutor by tag
         mockMvc.perform(get("/api/profiles/search").param("tag", "java"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].tutorName", is("Asha Rao")));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].tutorName", is("Asha Rao")));
 
         // Step 4: Find offer by tag
         mockMvc.perform(get("/api/listings/search").param("tag", "collections"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].id", is((int) offerId)))
-                .andExpect(jsonPath("$[0].title", is("Java collections practice")));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id", is((int) offerId)))
+                .andExpect(jsonPath("$.content[0].title", is("Java collections practice")));
 
         // Step 5: Retrieve offer through its owner
         mockMvc.perform(get("/api/listings/by-owner/{ownerId}", ashaId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].id", is((int) offerId)))
-                .andExpect(jsonPath("$[0].ownerId", is((int) ashaId)))
-                .andExpect(jsonPath("$[0].ownerName", is("Asha Rao")));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].id", is((int) offerId)))
+                .andExpect(jsonPath("$.content[0].ownerId", is((int) ashaId)))
+                .andExpect(jsonPath("$.content[0].ownerName", is("Asha Rao")));
     }
 
     @Test
@@ -122,7 +122,8 @@ class TutoringOfferIntegrationTests {
 
         mockMvc.perform(get("/api/listings"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.totalElements", is(1)));
 
         mockMvc.perform(get("/api/listings/{id}", offerId))
                 .andExpect(status().isOk())
@@ -227,17 +228,21 @@ class TutoringOfferIntegrationTests {
 
         mockMvc.perform(get("/api/listings/search").param("tag", "collections"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].title", is("Java collections practice")));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].title", is("Java collections practice")));
 
         mockMvc.perform(get("/api/listings/search").param("tag", "CoLLeCtIoNs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].title", is("Java collections practice")));
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].title", is("Java collections practice")));
 
         mockMvc.perform(get("/api/listings/search").param("tag", "docker"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.content", hasSize(0)))
+                .andExpect(jsonPath("$.totalElements", is(0)))
+                .andExpect(jsonPath("$.totalPages", is(0)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(true)));
 
         mockMvc.perform(get("/api/listings/search").param("tag", ""))
                 .andExpect(status().isBadRequest());
@@ -248,10 +253,14 @@ class TutoringOfferIntegrationTests {
         JsonNode ownerWithoutOffers = createProfile("Meera Nair", "meera@example.test", "Teaches DBMS", "[\"sql\"]");
         long meeraId = ownerWithoutOffers.get("id").asLong();
 
-        // Existing owner with no offers -> 200 []
+        // Existing owner with no offers -> 200 empty page
         mockMvc.perform(get("/api/listings/by-owner/{ownerId}", meeraId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.content", hasSize(0)))
+                .andExpect(jsonPath("$.totalElements", is(0)))
+                .andExpect(jsonPath("$.totalPages", is(0)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(true)));
 
         // Unknown owner -> 404
         mockMvc.perform(get("/api/listings/by-owner/{ownerId}", 99999))

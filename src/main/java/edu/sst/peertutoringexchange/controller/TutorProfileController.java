@@ -1,11 +1,14 @@
 package edu.sst.peertutoringexchange.controller;
 
 import edu.sst.peertutoringexchange.dto.TutorProfileCreateRequest;
+import edu.sst.peertutoringexchange.dto.TutorProfilePageResponse;
 import edu.sst.peertutoringexchange.dto.TutorProfilePatchRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileResponse;
 import edu.sst.peertutoringexchange.service.TutorProfileService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -20,8 +23,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * REST controller for managing tutor profiles.
@@ -43,8 +44,16 @@ public class TutorProfileController {
     }
 
     @GetMapping
-    public List<TutorProfileResponse> findAll() {
-        return tutorProfileService.findAll();
+    public TutorProfilePageResponse findAll(
+            @RequestParam(defaultValue = "0")
+            @Min(value = 0, message = "Query parameter 'page' must be at least 0")
+            int page,
+            @RequestParam(defaultValue = "10")
+            @Min(value = 1, message = "Query parameter 'size' must be at least 1")
+            @Max(value = 100, message = "Query parameter 'size' must be at most 100")
+            int size
+    ) {
+        return tutorProfileService.findAll(page, size);
     }
 
     @GetMapping("/{id}")
@@ -71,15 +80,22 @@ public class TutorProfileController {
     }
 
     @GetMapping("/search")
-    public List<TutorProfileResponse> searchByTag(
+    public TutorProfilePageResponse searchByTag(
             @RequestParam("tag")
             @NotBlank(message = "Query parameter 'tag' must not be blank")
             @Pattern(
                     regexp = "^\\s*\\S\\s*$|^\\s*\\S.{0,38}\\S\\s*$",
                     message = "Query parameter 'tag' must be between 1 and 40 characters after trimming"
             )
-            String tag
+            String tag,
+            @RequestParam(defaultValue = "0")
+            @Min(value = 0, message = "Query parameter 'page' must be at least 0")
+            int page,
+            @RequestParam(defaultValue = "10")
+            @Min(value = 1, message = "Query parameter 'size' must be at least 1")
+            @Max(value = 100, message = "Query parameter 'size' must be at most 100")
+            int size
     ) {
-        return tutorProfileService.searchByTag(tag);
+        return tutorProfileService.searchByTag(tag, page, size);
     }
 }

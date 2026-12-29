@@ -1,11 +1,15 @@
 package edu.sst.peertutoringexchange.service;
 
 import edu.sst.peertutoringexchange.dto.TutorProfileCreateRequest;
+import edu.sst.peertutoringexchange.dto.TutorProfilePageResponse;
 import edu.sst.peertutoringexchange.dto.TutorProfilePatchRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileResponse;
 import edu.sst.peertutoringexchange.entity.TutorProfile;
 import edu.sst.peertutoringexchange.repository.TutorProfileRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -49,11 +53,10 @@ public class TutorProfileService {
     }
 
     @Transactional(readOnly = true)
-    public List<TutorProfileResponse> findAll() {
-        return tutorProfileRepository.findAll(Sort.by(Sort.Direction.ASC, "id"))
-                .stream()
-                .map(this::toResponse)
-                .toList();
+    public TutorProfilePageResponse findAll(int page, int size) {
+        Pageable pageable = buildPageable(page, size);
+        Page<TutorProfile> results = tutorProfileRepository.findAll(pageable);
+        return toPageResponse(results);
     }
 
     @Transactional(readOnly = true)
@@ -137,7 +140,7 @@ public class TutorProfileService {
     }
 
     @Transactional(readOnly = true)
-    public List<TutorProfileResponse> searchByTag(String tag) {
+    public TutorProfilePageResponse searchByTag(String tag, int page, int size) {
         if (tag == null || tag.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -153,10 +156,9 @@ public class TutorProfileService {
             );
         }
 
-        return tutorProfileRepository.findDistinctByTag(normalizedTag)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        Pageable pageable = buildPageable(page, size);
+        Page<TutorProfile> results = tutorProfileRepository.findDistinctByTag(normalizedTag, pageable);
+        return toPageResponse(results);
     }
 
     private TutorProfile getExistingProfile(Long id) {
@@ -191,6 +193,37 @@ public class TutorProfileService {
             }
         }
         return normalized;
+    }
+
+    private Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'page' must be at least 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'size' must be between 1 and 100");
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+    }
+
+    private TutorProfilePageResponse toPageResponse(Page<TutorProfile> pageResult) {
+        List<TutorProfileResponse> content = pageResult.getContent()
+                .stream()
+                .map(this::toResponse)
+                .toList();
+
+        boolean noMatches = pageResult.getTotalElements() == 0;
+        boolean first = noMatches || pageResult.getNumber() == 0;
+        boolean last = noMatches || pageResult.getNumber() + 1 >= pageResult.getTotalPages();
+
+        return new TutorProfilePageResponse(
+                content,
+                pageResult.getNumber(),
+                pageResult.getSize(),
+                pageResult.getTotalElements(),
+                pageResult.getTotalPages(),
+                first,
+                last
+        );
     }
 
     private TutorProfileResponse toResponse(TutorProfile profile) {
