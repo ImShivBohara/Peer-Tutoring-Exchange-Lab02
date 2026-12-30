@@ -7,16 +7,17 @@ import edu.sst.peertutoringexchange.dto.TutoringOfferReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutoringOfferResponse;
 import edu.sst.peertutoringexchange.entity.TutorProfile;
 import edu.sst.peertutoringexchange.entity.TutoringOffer;
+import edu.sst.peertutoringexchange.exception.InvalidRequestException;
+import edu.sst.peertutoringexchange.exception.TutorProfileNotFoundException;
+import edu.sst.peertutoringexchange.exception.TutoringOfferNotFoundException;
 import edu.sst.peertutoringexchange.repository.TutorProfileRepository;
 import edu.sst.peertutoringexchange.repository.TutoringOfferRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -91,7 +92,7 @@ public class TutoringOfferService {
 
         if (request.isTitlePresent()) {
             if (request.getTitle() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Title must not be null");
+                throw new InvalidRequestException("Title must not be null");
             }
             String updatedTitle = request.getTitle().trim();
             if (!updatedTitle.equals(offer.getTitle())) {
@@ -102,7 +103,7 @@ public class TutoringOfferService {
 
         if (request.isDescriptionPresent()) {
             if (request.getDescription() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description must not be null");
+                throw new InvalidRequestException("Description must not be null");
             }
             String updatedDescription = request.getDescription().trim();
             if (!updatedDescription.equals(offer.getDescription())) {
@@ -113,7 +114,7 @@ public class TutoringOfferService {
 
         if (request.isTagsPresent()) {
             if (request.getTags() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tags must not be null (use an empty array to clear tags)");
+                throw new InvalidRequestException("Tags must not be null (use an empty array to clear tags)");
             }
             Set<String> normalizedTags = normalizeTags(request.getTags());
             if (!normalizedTags.equals(offer.getTags())) {
@@ -124,7 +125,7 @@ public class TutoringOfferService {
 
         if (request.isOwnerIdPresent()) {
             if (request.getOwnerId() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Owner ID must not be null");
+                throw new InvalidRequestException("Owner ID must not be null");
             }
             Long currentOwnerId = offer.getOwner().getId();
             if (!request.getOwnerId().equals(currentOwnerId)) {
@@ -145,18 +146,12 @@ public class TutoringOfferService {
     @Transactional(readOnly = true)
     public TutoringOfferPageResponse searchByTag(String tag, int page, int size) {
         if (tag == null || tag.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Query parameter 'tag' must not be blank"
-            );
+            throw new InvalidRequestException("Query parameter 'tag' must not be blank");
         }
 
         String normalizedTag = tag.trim().toLowerCase(Locale.ROOT);
         if (normalizedTag.length() > 40) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Query parameter 'tag' must be between 1 and 40 characters after trimming"
-            );
+            throw new InvalidRequestException("Query parameter 'tag' must be between 1 and 40 characters after trimming");
         }
 
         Pageable pageable = buildPageable(page, size);
@@ -167,10 +162,7 @@ public class TutoringOfferService {
     @Transactional(readOnly = true)
     public TutoringOfferPageResponse findByOwnerId(Long ownerId, int page, int size) {
         if (!tutorProfileRepository.existsById(ownerId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Tutor profile not found with id: " + ownerId
-            );
+            throw new TutorProfileNotFoundException("Tutor profile not found with id: " + ownerId);
         }
 
         Pageable pageable = buildPageable(page, size);
@@ -180,16 +172,14 @@ public class TutoringOfferService {
 
     private TutoringOffer getExistingOffer(Long id) {
         return tutoringOfferRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new TutoringOfferNotFoundException(
                         "Tutoring offer not found with id: " + id
                 ));
     }
 
     private TutorProfile getExistingOwner(Long ownerId) {
         return tutorProfileRepository.findById(ownerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new TutorProfileNotFoundException(
                         "Tutor profile not found with id: " + ownerId
                 ));
     }
@@ -208,10 +198,10 @@ public class TutoringOfferService {
 
     private Pageable buildPageable(int page, int size) {
         if (page < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'page' must be at least 0");
+            throw new InvalidRequestException("Query parameter 'page' must be at least 0");
         }
         if (size < 1 || size > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'size' must be between 1 and 100");
+            throw new InvalidRequestException("Query parameter 'size' must be between 1 and 100");
         }
         return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
     }

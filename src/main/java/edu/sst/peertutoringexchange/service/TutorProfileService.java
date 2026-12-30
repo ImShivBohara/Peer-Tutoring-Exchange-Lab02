@@ -6,15 +6,20 @@ import edu.sst.peertutoringexchange.dto.TutorProfilePatchRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileReplaceRequest;
 import edu.sst.peertutoringexchange.dto.TutorProfileResponse;
 import edu.sst.peertutoringexchange.entity.TutorProfile;
+import edu.sst.peertutoringexchange.exception.DuplicateTutorProfileEmailException;
+import edu.sst.peertutoringexchange.exception.InvalidRequestException;
+import edu.sst.peertutoringexchange.exception.TutorProfileNotFoundException;
 import edu.sst.peertutoringexchange.repository.TutorProfileRepository;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+
+import java.sql.SQLException;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -48,7 +53,7 @@ public class TutorProfileService {
                 normalizeTags(request.getTags())
         );
 
-        TutorProfile saved = tutorProfileRepository.saveAndFlush(profile);
+        TutorProfile saved = saveWithEmailConflictTranslation(profile, normalizedEmail);
         return toResponse(saved);
     }
 
@@ -77,7 +82,7 @@ public class TutorProfileService {
         profile.setTags(normalizeTags(request.getTags()));
         profile.touchUpdatedAt();
 
-        TutorProfile saved = tutorProfileRepository.saveAndFlush(profile);
+        TutorProfile saved = saveWithEmailConflictTranslation(profile, normalizedEmail);
         return toResponse(saved);
     }
 
@@ -88,7 +93,7 @@ public class TutorProfileService {
 
         if (request.isTutorNamePresent()) {
             if (request.getTutorName() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tutor name must not be null");
+                throw new InvalidRequestException("Tutor name must not be null");
             }
             String updatedName = request.getTutorName().trim();
             if (!updatedName.equals(profile.getTutorName())) {
@@ -99,7 +104,7 @@ public class TutorProfileService {
 
         if (request.isEmailPresent()) {
             if (request.getEmail() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email must not be null");
+                throw new InvalidRequestException("Email must not be null");
             }
             String normalizedEmail = normalizeEmail(request.getEmail());
             if (!normalizedEmail.equals(profile.getEmail())) {
@@ -111,7 +116,7 @@ public class TutorProfileService {
 
         if (request.isBioPresent()) {
             if (request.getBio() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bio must not be null");
+                throw new InvalidRequestException("Bio must not be null");
             }
             String updatedBio = request.getBio().trim();
             if (!updatedBio.equals(profile.getBio())) {
@@ -122,7 +127,7 @@ public class TutorProfileService {
 
         if (request.isTagsPresent()) {
             if (request.getTags() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tags must not be null (use an empty array to clear tags)");
+                throw new InvalidRequestException("Tags must not be null (use an empty array to clear tags)");
             }
             Set<String> normalizedTags = normalizeTags(request.getTags());
             if (!normalizedTags.equals(profile.getTags())) {
@@ -133,7 +138,7 @@ public class TutorProfileService {
 
         if (changed) {
             profile.touchUpdatedAt();
-            profile = tutorProfileRepository.saveAndFlush(profile);
+            profile = saveWithEmailConflictTranslation(profile, profile.getEmail());
         }
 
         return toResponse(profile);
@@ -142,18 +147,12 @@ public class TutorProfileService {
     @Transactional(readOnly = true)
     public TutorProfilePageResponse searchByTag(String tag, int page, int size) {
         if (tag == null || tag.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Query parameter 'tag' must not be blank"
-            );
+            throw new InvalidRequestException("Query parameter 'tag' must not be blank");
         }
 
         String normalizedTag = tag.trim().toLowerCase(Locale.ROOT);
         if (normalizedTag.length() > 40) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Query parameter 'tag' must be between 1 and 40 characters after trimming"
-            );
+            throw new InvalidRequestException("Query parameter 'tag' must be between 1 and 40 characters after trimming");
         }
 
         Pageable pageable = buildPageable(page, size);
@@ -163,8 +162,7 @@ public class TutorProfileService {
 
     private TutorProfile getExistingProfile(Long id) {
         return tutorProfileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new TutorProfileNotFoundException(
                         "Tutor profile not found with id: " + id
                 ));
     }
@@ -172,11 +170,54 @@ public class TutorProfileService {
     private void ensureEmailAvailable(String normalizedEmail, Long currentProfileId) {
         Optional<TutorProfile> existing = tutorProfileRepository.findByEmailIgnoreCase(normalizedEmail);
         if (existing.isPresent() && !existing.get().getId().equals(currentProfileId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
+            throw new DuplicateTutorProfileEmailException(
                     "A tutor profile with email '" + normalizedEmail + "' already exists"
             );
         }
+    }
+
+    private TutorProfile saveWithEmailConflictTranslation(TutorProfile profile, String normalizedEmail) {
+        try {
+            return tutorProfileRepository.saveAndFlush(profile);
+        } catch (DataIntegrityViolationException ex) {
+            if (isEmailUniqueConstraintViolation(ex)) {
+                throw new DuplicateTutorProfileEmailException(
+                        "A tutor profile with email '" + normalizedEmail + "' already exists",
+                        ex
+                );
+            }
+            throw ex;
+        }
+    }
+
+    private boolean isEmailUniqueConstraintViolation(DataIntegrityViolationException ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException hibernateEx) {
+                String sqlState = hibernateEx.getSQLState();
+                String constraintName = lowerOrEmpty(hibernateEx.getConstraintName());
+                String message = lowerOrEmpty(hibernateEx.getSQLException() != null
+                        ? hibernateEx.getSQLException().getMessage()
+                        : hibernateEx.getMessage());
+                boolean uniqueViolation = "23505".equals(sqlState) || hibernateEx.getErrorCode() == 23505;
+                if (uniqueViolation && (constraintName.contains("email") || message.contains("email"))) {
+                    return true;
+                }
+            } else if (cause instanceof SQLException sqlEx) {
+                String sqlState = sqlEx.getSQLState();
+                String message = lowerOrEmpty(sqlEx.getMessage());
+                boolean uniqueViolation = "23505".equals(sqlState) || sqlEx.getErrorCode() == 23505;
+                if (uniqueViolation && message.contains("email")) {
+                    return true;
+                }
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    private String lowerOrEmpty(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT);
     }
 
     private String normalizeEmail(String email) {
@@ -197,10 +238,10 @@ public class TutorProfileService {
 
     private Pageable buildPageable(int page, int size) {
         if (page < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'page' must be at least 0");
+            throw new InvalidRequestException("Query parameter 'page' must be at least 0");
         }
         if (size < 1 || size > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query parameter 'size' must be between 1 and 100");
+            throw new InvalidRequestException("Query parameter 'size' must be between 1 and 100");
         }
         return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
     }
