@@ -8,11 +8,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
+import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -78,7 +81,7 @@ public class GlobalExceptionHandler {
             String message = fieldError.getDefaultMessage() != null
                     ? fieldError.getDefaultMessage()
                     : "Invalid value";
-            appendError(errors, fieldError.getField(), message);
+            appendError(errors, normalizeValidationField(fieldError.getField()), message);
         }
 
         for (ObjectError objectError : ex.getBindingResult().getGlobalErrors()) {
@@ -115,6 +118,21 @@ public class GlobalExceptionHandler {
         Map<String, String> errors = new LinkedHashMap<>();
 
         for (ParameterValidationResult result : ex.getParameterValidationResults()) {
+            if (result instanceof ParameterErrors parameterErrors) {
+                for (FieldError fieldError : parameterErrors.getFieldErrors()) {
+                    String message = fieldError.getDefaultMessage() != null
+                            ? fieldError.getDefaultMessage()
+                            : "Invalid value";
+                    appendError(errors, normalizeValidationField(fieldError.getField()), message);
+                }
+                for (ObjectError objectError : parameterErrors.getGlobalErrors()) {
+                    String message = objectError.getDefaultMessage() != null
+                            ? objectError.getDefaultMessage()
+                            : "Invalid request";
+                    appendError(errors, objectError.getObjectName(), message);
+                }
+                continue;
+            }
             String paramName = result.getMethodParameter().getParameterName();
             if (paramName == null || paramName.isBlank()) {
                 paramName = "parameter";
@@ -193,6 +211,22 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE, message, request, Map.of());
     }
 
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotAcceptable(
+            HttpMediaTypeNotAcceptableException ex,
+            HttpServletRequest request
+    ) {
+        ErrorResponse body = new ErrorResponse(
+                HttpStatus.NOT_ACCEPTABLE.value(),
+                "Requested media type is not acceptable",
+                request.getRequestURI(),
+                Map.of()
+        );
+        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNoResourceFound(
             NoResourceFoundException ex,
@@ -220,6 +254,14 @@ public class GlobalExceptionHandler {
                 errors
         );
         return ResponseEntity.status(status).body(body);
+    }
+
+    private String normalizeValidationField(String field) {
+        String suffix = "NotExplicitNull";
+        if (field != null && field.endsWith(suffix) && field.length() > suffix.length()) {
+            return field.substring(0, field.length() - suffix.length());
+        }
+        return field;
     }
 
     private void appendError(Map<String, String> errors, String key, String message) {

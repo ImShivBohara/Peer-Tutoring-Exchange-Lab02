@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -47,6 +48,9 @@ class PaginationIntegrationTests {
 
     @Autowired
     private TutoringOfferRepository tutoringOfferRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void setUp() {
@@ -445,6 +449,71 @@ class PaginationIntegrationTests {
                 mockMvc.perform(request).andExpect(status().isBadRequest());
             }
         }
+    }
+
+    @Test
+    void validBoundarySizesOneAndHundredWorkAcrossEndpoints() throws Exception {
+        long ownerId = createProfile("Asha Rao", "asha@example.test", "Teaches Java to beginners", "[\"java\"]");
+        createProfile("Rohan Mehta", "rohan@example.test", "Teaches Java streams and OOP", "[\"java\"]");
+        createOffer("Offer 1", "First Java practice session", "[\"java\"]", ownerId);
+        createOffer("Offer 2", "Second Java practice session", "[\"java\"]", ownerId);
+
+        // size=1 produces 2 total pages
+        mockMvc.perform(get("/api/profiles").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.size", is(1)))
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.totalPages", is(2)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(false)));
+
+        // size=100 returns all records on a single page
+        mockMvc.perform(get("/api/profiles").param("page", "0").param("size", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.size", is(100)))
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.totalPages", is(1)))
+                .andExpect(jsonPath("$.first", is(true)))
+                .andExpect(jsonPath("$.last", is(true)));
+
+        mockMvc.perform(get("/api/listings/by-owner/{ownerId}", ownerId).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+
+        mockMvc.perform(get("/api/listings/by-owner/{ownerId}", ownerId).param("page", "0").param("size", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.size", is(100)))
+                .andExpect(jsonPath("$.totalPages", is(1)));
+    }
+
+    @Test
+    void countDistinctTagQueriesHandleRawDuplicateCaseTagRows() throws Exception {
+        long profileId = createProfile("Asha Rao", "asha@example.test", "Teaches Java to beginners", "[\"java\"]");
+        long offerId = createOffer("Java Practice", "Beginner Java practice session", "[\"java\"]", profileId);
+
+        // Insert raw mixed-case duplicate tag rows directly into join tables, bypassing service deduplication
+        jdbcTemplate.update("INSERT INTO tutor_profile_tags (tutor_profile_id, tag) VALUES (?, ?)", profileId, "JAVA");
+        jdbcTemplate.update("INSERT INTO tutor_profile_tags (tutor_profile_id, tag) VALUES (?, ?)", profileId, "Java");
+        jdbcTemplate.update("INSERT INTO tutoring_offer_tags (tutoring_offer_id, tag) VALUES (?, ?)", offerId, "JAVA");
+        jdbcTemplate.update("INSERT INTO tutoring_offer_tags (tutoring_offer_id, tag) VALUES (?, ?)", offerId, "JaVa");
+
+        // Verify COUNT(DISTINCT ...) and DISTINCT rows return 1, not 3
+        mockMvc.perform(get("/api/profiles/search").param("tag", "java").param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.totalPages", is(1)));
+
+        mockMvc.perform(get("/api/listings/search").param("tag", "java").param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.totalPages", is(1)));
     }
 
     private void assertExactPageFields(MvcResult result) throws Exception {

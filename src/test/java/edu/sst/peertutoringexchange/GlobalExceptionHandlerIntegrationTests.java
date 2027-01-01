@@ -31,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
@@ -331,6 +333,16 @@ class GlobalExceptionHandlerIntegrationTests {
                 .andReturn();
         assertExactErrorFields(unsupportedMediaType);
 
+        // 406 Not Acceptable preserved (not converted to 500)
+        MvcResult notAcceptable = mockMvc.perform(get("/api/profiles")
+                        .accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(jsonPath("$.status", is(406)))
+                .andExpect(jsonPath("$.path", is("/api/profiles")))
+                .andExpect(jsonPath("$.errors.length()", is(0)))
+                .andReturn();
+        assertExactErrorFields(notAcceptable);
+
         // Unknown route -> 404 (not 500)
         mockMvc.perform(get("/api/unknown-endpoint"))
                 .andExpect(status().isNotFound())
@@ -360,38 +372,75 @@ class GlobalExceptionHandlerIntegrationTests {
     }
 
     @Test
-    void databaseConstraintViolationTranslatesOnlyEmailUniquenessToDuplicateException() {
-        TutorProfileRepository mockRepo = mock(TutorProfileRepository.class);
-        TutorProfileService isolatedService = new TutorProfileService(mockRepo);
-        when(mockRepo.findByEmailIgnoreCase("race@example.test")).thenReturn(Optional.empty());
-
-        // Email unique violation (SQLState 23505 referencing email) -> DuplicateTutorProfileEmailException
-        org.hibernate.exception.ConstraintViolationException emailUniqueCause =
-                new org.hibernate.exception.ConstraintViolationException(
-                        "Unique index violation on PUBLIC.TUTOR_PROFILES(EMAIL)",
-                        new SQLException("Unique index violation on PUBLIC.TUTOR_PROFILES(EMAIL)", "23505", 23505),
-                        "uk_tutor_profiles_email"
-                );
-        when(mockRepo.saveAndFlush(any(TutorProfile.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate email", emailUniqueCause));
-
-        TutorProfileCreateRequest req = new TutorProfileCreateRequest(
-                "Race Tutor", "race@example.test", "Teaches concurrency safely", List.of("java")
+    void databaseConstraintViolationTranslatesOnlyTutorProfileEmailUniqueness() throws Exception {
+        // Real H2 unique constraint violation (simulating race where pre-check returned empty)
+        createProfile("Existing Tutor", "real-h2@example.test", "Teaches Java to beginners", "[\"java\"]");
+        TutorProfileRepository realH2RaceProxy = (TutorProfileRepository) Proxy.newProxyInstance(
+                TutorProfileRepository.class.getClassLoader(),
+                new Class<?>[]{TutorProfileRepository.class},
+                (proxy, method, args) -> {
+                    if ("findByEmailIgnoreCase".equals(method.getName())) {
+                        return Optional.empty();
+                    }
+                    try {
+                        return method.invoke(tutorProfileRepository, args);
+                    } catch (InvocationTargetException ex) {
+                        throw ex.getTargetException();
+                    }
+                }
         );
-        assertThatThrownBy(() -> isolatedService.create(req))
+        TutorProfileService serviceWithRealH2 = new TutorProfileService(realH2RaceProxy);
+
+        TutorProfileCreateRequest dupReq = new TutorProfileCreateRequest(
+                "Race Tutor", "real-h2@example.test", "Teaches concurrency safely", List.of("java")
+        );
+        assertThatThrownBy(() -> serviceWithRealH2.create(dupReq))
                 .isInstanceOf(DuplicateTutorProfileEmailException.class);
 
-        // Unrelated NOT NULL violation (SQLState 23502) -> MUST NOT be translated to DuplicateTutorProfileEmailException
-        org.hibernate.exception.ConstraintViolationException notNullCause =
-                new org.hibernate.exception.ConstraintViolationException(
-                        "NULL not allowed for column BIO",
-                        new SQLException("NULL not allowed for column BIO", "23502", 23502),
-                        null
-                );
-        when(mockRepo.saveAndFlush(any(TutorProfile.class)))
-                .thenThrow(new DataIntegrityViolationException("not null", notNullCause));
+        // Real H2 unrelated NOT NULL violation (SQLState 23502) -> must NOT be translated to DuplicateTutorProfileEmailException
+        TutorProfileCreateRequest nullBioReq = new TutorProfileCreateRequest(
+                "Null Bio Tutor", "null-bio@example.test", "Valid placeholder bio", List.of("java")
+        );
+        TutorProfileRepository notNullProxy = (TutorProfileRepository) Proxy.newProxyInstance(
+                TutorProfileRepository.class.getClassLoader(),
+                new Class<?>[]{TutorProfileRepository.class},
+                (proxy, method, args) -> {
+                    if ("findByEmailIgnoreCase".equals(method.getName())) {
+                        return Optional.empty();
+                    }
+                    if ("saveAndFlush".equals(method.getName()) && args != null && args.length == 1 && args[0] instanceof TutorProfile p) {
+                        p.setBio(null);
+                    }
+                    try {
+                        return method.invoke(tutorProfileRepository, args);
+                    } catch (InvocationTargetException ex) {
+                        throw ex.getTargetException();
+                    }
+                }
+        );
+        TutorProfileService notNullService = new TutorProfileService(notNullProxy);
 
-        assertThatThrownBy(() -> isolatedService.create(req))
+        assertThatThrownBy(() -> notNullService.create(nullBioReq))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .isNotInstanceOf(DuplicateTutorProfileEmailException.class);
+
+        // Unrelated table unique violation mentioning 'email' -> must NOT be translated to DuplicateTutorProfileEmailException
+        TutorProfileRepository otherTableMock = mock(TutorProfileRepository.class);
+        when(otherTableMock.findByEmailIgnoreCase("other@example.test")).thenReturn(Optional.empty());
+        org.hibernate.exception.ConstraintViolationException otherTableCause =
+                new org.hibernate.exception.ConstraintViolationException(
+                        "Unique index violation on PUBLIC.OTHER_USERS(EMAIL)",
+                        new SQLException("Unique index violation on PUBLIC.OTHER_USERS(EMAIL)", "23505", 23505),
+                        "uk_other_users_email"
+                );
+        when(otherTableMock.saveAndFlush(any(TutorProfile.class)))
+                .thenThrow(new DataIntegrityViolationException("other table duplicate", otherTableCause));
+        TutorProfileService otherTableService = new TutorProfileService(otherTableMock);
+
+        TutorProfileCreateRequest otherReq = new TutorProfileCreateRequest(
+                "Other Tutor", "other@example.test", "Teaches databases safely", List.of("sql")
+        );
+        assertThatThrownBy(() -> otherTableService.create(otherReq))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .isNotInstanceOf(DuplicateTutorProfileEmailException.class);
     }

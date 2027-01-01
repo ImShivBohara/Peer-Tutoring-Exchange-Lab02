@@ -131,7 +131,7 @@ class TutorProfileIntegrationTests {
     }
 
     @Test
-    void patchProfilePreservesOmittedAndNullFieldsAndClearsEmptyTags() throws Exception {
+    void patchProfilePreservesOmittedFieldsAndClearsEmptyTags() throws Exception {
         JsonNode created = createProfile("Asha Rao", "asha@example.test", "Teaches Java to beginners", "[\"java\", \"dsa\"]");
         long id = created.get("id").asLong();
         LocalDateTime createdAt = LocalDateTime.parse(created.get("createdAt").asString());
@@ -258,13 +258,19 @@ class TutorProfileIntegrationTests {
                                   "tags": ["sql"]
                                 }
                                 """))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.path", is("/api/profiles/" + second.get("id").asLong())))
+                .andExpect(jsonPath("$.errors.length()", is(0)));
 
         // Conflicting email on PATCH
         mockMvc.perform(patch("/api/profiles/{id}", second.get("id").asLong())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\": \"Asha@Example.Test\"}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.path", is("/api/profiles/" + second.get("id").asLong())))
+                .andExpect(jsonPath("$.errors.length()", is(0)));
 
         // Updating own email with different case succeeds
         mockMvc.perform(put("/api/profiles/{id}", first.get("id").asLong())

@@ -20,7 +20,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -200,20 +199,26 @@ public class TutorProfileService {
                         ? hibernateEx.getSQLException().getMessage()
                         : hibernateEx.getMessage());
                 boolean uniqueViolation = "23505".equals(sqlState) || hibernateEx.getErrorCode() == 23505;
-                if (uniqueViolation && (constraintName.contains("email") || message.contains("email"))) {
+                if (uniqueViolation && referencesTutorProfileEmail(constraintName, message)) {
                     return true;
                 }
             } else if (cause instanceof SQLException sqlEx) {
                 String sqlState = sqlEx.getSQLState();
                 String message = lowerOrEmpty(sqlEx.getMessage());
                 boolean uniqueViolation = "23505".equals(sqlState) || sqlEx.getErrorCode() == 23505;
-                if (uniqueViolation && message.contains("email")) {
+                if (uniqueViolation && referencesTutorProfileEmail("", message)) {
                     return true;
                 }
             }
             cause = cause.getCause();
         }
         return false;
+    }
+
+    private boolean referencesTutorProfileEmail(String constraintName, String message) {
+        boolean matchesConstraint = constraintName.contains("tutor_profiles") && constraintName.contains("email");
+        boolean matchesMessage = message.contains("tutor_profiles") && message.contains("email");
+        return matchesConstraint || matchesMessage;
     }
 
     private String lowerOrEmpty(String value) {
